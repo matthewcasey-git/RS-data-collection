@@ -10,7 +10,7 @@ TRACE = "TRACE1"  # TRACE1 through TRACE6
 # Phase-noise scan settings. These are offset frequencies from the carrier,
 # not the carrier frequency itself. In automatic half-decade mode, RBW is set
 # as a percentage of the start offset of each half decade; XCORR is a factor.
-MIN_OFFSET_HZ = 0.001
+MIN_OFFSET_HZ = 1000
 MAX_OFFSET_HZ = 2_000_000.0
 RBW_PERCENT = 1.0
 XCORR_FACTOR = 10.0

@@ -86,6 +86,38 @@ python .\plot_vna_data.py data\measurement.csv --s-parameter S21 --max-sweeps 8 
 
 Use `--max-sweeps 0` to plot every sweep.
 
+## Plot a single collection on a Smith chart
+
+Use the Smith chart option with a reflection parameter (`S11` or `S22`). The
+trace path can be the unsuffixed recorder output base; the selected parameter
+file is resolved automatically. Points and the connecting trace are coloured
+from low to high frequency. If the CSV contains more than one collection, the
+script prompts for a one-based integer index. You can also supply it directly
+with `--measurement-index`:
+
+```powershell
+python .\plot_vna_data.py data\measurement.csv --smith-chart --s-parameter S11 --save data\smith_s11.png
+python .\plot_vna_data.py data\measurement.csv --smith-chart --s-parameter S11 --measurement-index 2
+```
+
+The Smith chart uses the measured complex reflection coefficient, Γ. A trace
+approaching the chart centre indicates a better match to the VNA reference
+impedance at that frequency. The plot uses the bundled `will_smith_chart.png`
+photo as a faint background; keep that image beside `plot_vna_data.py`.
+
+## Plot a single collection on an Argand diagram
+
+Use `--argand` to plot the selected S-parameter's real part against its
+imaginary part, with the trace and points coloured by frequency. This works
+with reflection or transmission data. If there are multiple timestamped
+collections, enter the integer index shown in the prompt or pass
+`--measurement-index`:
+
+```powershell
+python .\plot_vna_data.py data\measurement.csv --argand --s-parameter S11 --save data\argand_s11.png
+python .\plot_vna_data.py data\measurement.csv --argand --s-parameter S11 --measurement-index 2
+```
+
 The same function can be imported into a notebook or script:
 
 ```python
