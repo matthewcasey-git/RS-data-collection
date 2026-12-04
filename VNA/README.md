@@ -137,18 +137,46 @@ python .\plot_vna_data.py .\data\mw_resonance\s11_no_circulator --compare-folder
 
 ## Subtract a VNA background
 
-`background_subtract.py` subtracts the complex background trace from a
-measurement trace. It interpolates the background's real and imaginary parts
-onto the measurement frequencies when needed, writes the result and its source
-values to a new `background_subtraction` folder beside the measurement, then
-saves magnitude-in-dB and Argand plots. Their titles include the measurement
-and background filenames and identify the operation as complex background
-subtraction. If either file contains multiple
+`background_subtract.py` subtracts a background trace from a measurement trace.
+The default operation is complex division: `S_measurement / S_background` at
+each frequency. The background is interpolated onto the measurement frequency
+points when needed. This complex ratio describes both the magnitude change and
+the phase change in S11 (or the selected S-parameter); an Argand plot of the
+ratio is saved as well. A ratio of `1 + 0j` means no change from background;
+a ratio magnitude of 1 (0 dB) means the magnitude is unchanged, though the
+phase may still differ.
+
+Choose the operation with `--method divide`, `--method complex`, or
+`--method magnitude`. `complex` subtracts the complex S-parameter values, while
+`magnitude` subtracts scalar magnitudes without using phase. Choose the
+frequency plot scale with `--scale linear` or `--scale db`. If omitted,
+division and complex subtraction default to dB magnitude, while magnitude
+subtraction defaults to linear.
+
+For complex division, the frequency plot shows `|S_measurement / S_background|`
+in linear units or `20 log10(|S_measurement / S_background|)` in dB. For
+complex subtraction, it shows the magnitude of the complex residual in the
+selected scale. For magnitude subtraction, linear scale plots the signed
+`|measurement| - |background|`; dB scale plots
+`20 log10(|measurement| / |background|)`. Magnitude mode does not create an
+Argand plot.
+
+Plot titles include the measurement and background filenames and identify the
+subtraction method. If either file contains multiple
 timestamped sweeps, it prompts for an integer index; use `--measurement-index`
 and `--background-index` to select them directly.
 
 ```powershell
 python .\background_subtract.py .\data\mw_resonance\s11_no_circulator\measurement_S11.csv .\data\mw_resonance\s11_no_circulator\background_S11.csv
+```
+
+Examples for the default division and the alternative subtraction modes:
+
+```powershell
+python .\background_subtract.py .\data\mw_resonance\s11_no_circulator\measurement_S11.csv .\data\mw_resonance\s11_no_circulator\background_S11.csv
+python .\background_subtract.py .\data\mw_resonance\s11_no_circulator\measurement_S11.csv .\data\mw_resonance\s11_no_circulator\background_S11.csv --method divide --scale linear
+python .\background_subtract.py .\data\mw_resonance\s11_no_circulator\measurement_S11.csv .\data\mw_resonance\s11_no_circulator\background_S11.csv --method magnitude --scale linear
+python .\background_subtract.py .\data\mw_resonance\s11_no_circulator\measurement_S11.csv .\data\mw_resonance\s11_no_circulator\background_S11.csv --method magnitude --scale db
 ```
 
 Use `--no-show` to save the plots without opening windows, `--no-plot` to write

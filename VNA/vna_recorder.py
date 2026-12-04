@@ -120,7 +120,18 @@ class VnaRecorder:
         return frequencies, real, imag
 
     def close(self) -> None:
-        self.instrument.close()
+        """Return the VNA to local control, then close the VISA session."""
+        try:
+            # RsInstrument sends the appropriate VISA go-to-local message for
+            # the active connection (including LAN/VXI-11).
+            self.instrument.go_to_local()
+            print("Returned VNA to local control.")
+        except Exception as exc:
+            # Always release the session, even if the local-control request
+            # fails (for example, after the instrument/network has disconnected).
+            print(f"Warning: could not explicitly return VNA to local control: {exc}")
+        finally:
+            self.instrument.close()
 
 
 def record(
