@@ -16,9 +16,8 @@ RBW_PERCENT = 1.0
 XCORR_FACTOR = 10.0
 ESTIMATED_TIME_WARNING_SECONDS = 60.0
 
-# Output files are created in this folder. Each run gets a unique timestamp.
+# Default folder for named measurement CSV and plot files.
 OUTPUT_DIRECTORY = "data"
-FILE_STEM = "phase_noise"
 
 # Start a fresh measurement before reading it. Set False to read the latest
 # trace already displayed on the instrument.

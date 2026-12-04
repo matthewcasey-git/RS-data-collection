@@ -28,8 +28,10 @@ python .\pna_recorder.py
 ```
 
 By default, the script starts one new measurement, polls for completion, exports
-`TRACE1` through the FSWP's ASCII trace-file command, and creates timestamped
-`.csv` and `.png` files in `data`. The exported trace file is transferred over
+`TRACE1` through the FSWP's ASCII trace-file command, and creates a named
+`.csv` and `.png` pair directly in `data` by default. It prompts for a capture
+name; you can instead pass `--name "my capture"`. Use `--output-folder` to save
+directly into an experiment folder you choose. The exported trace file is transferred over
 the VISA connection and then deleted from the analyser. This export method is
 used because this FSWP firmware rejects direct `TRACe:DATA?` queries.
 If the exported file cannot be parsed, the recorder saves a local
@@ -68,6 +70,12 @@ To replot a saved file later:
 
 ```powershell
 python .\plot_pna_data.py .\data\phase_noise_YYYYMMDDTHHMMSSZ.csv --save .\data\replot.png
+```
+
+To compare named phase-noise captures from the collection folder on one plot:
+
+```powershell
+python .\plot_pna_data.py .\data\mw_resonance --compare-folder --save .\data\mw_resonance\comparison.png
 ```
 
 The offset, RBW-ratio, XCORR-factor, and trace commands target the R&S FSWP.

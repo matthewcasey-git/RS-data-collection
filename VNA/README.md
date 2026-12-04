@@ -28,6 +28,16 @@ python .\vna_recorder.py 10.255.6.21 data\measurement.csv --s-parameters S11,S21
 This produces `measurement_S11.csv` and `measurement_S21.csv`. The selected
 trace setup on the ZVL is modified to create or redefine these named traces.
 
+For a single sweep instead of a periodic recording, use `--single`. The
+recorder asks for a capture name if `--name` is omitted and saves one named CSV
+and magnitude plot per selected S-parameter directly in the parent folder of
+the output path. This lets you choose a descriptive folder for each setup; an
+optional `--collection-folder` can override that location:
+
+```powershell
+python .\vna_recorder.py 10.255.6.21 .\data\mw_resonance\s11_no_circulator --single --s-parameters S11 --name "resonator before tuning"
+```
+
 You can also set the sweep parameters. Frequencies and bandwidth are in Hz,
 and source power is in dBm. Center and span must be given together. If omitted,
 the VNA's current settings are kept.
@@ -117,6 +127,32 @@ collections, enter the integer index shown in the prompt or pass
 python .\plot_vna_data.py data\measurement.csv --argand --s-parameter S11 --save data\argand_s11.png
 python .\plot_vna_data.py data\measurement.csv --argand --s-parameter S11 --measurement-index 2
 ```
+
+Overlay the named single captures in a folder, with the capture names shown in
+the legend:
+
+```powershell
+python .\plot_vna_data.py .\data\mw_resonance\s11_no_circulator --compare-folder --s-parameter S11 --value magnitude_db
+```
+
+## Subtract a VNA background
+
+`background_subtract.py` subtracts the complex background trace from a
+measurement trace. It interpolates the background's real and imaginary parts
+onto the measurement frequencies when needed, writes the result and its source
+values to a new `background_subtraction` folder beside the measurement, then
+saves magnitude-in-dB and Argand plots. Their titles include the measurement
+and background filenames and identify the operation as complex background
+subtraction. If either file contains multiple
+timestamped sweeps, it prompts for an integer index; use `--measurement-index`
+and `--background-index` to select them directly.
+
+```powershell
+python .\background_subtract.py .\data\mw_resonance\s11_no_circulator\measurement_S11.csv .\data\mw_resonance\s11_no_circulator\background_S11.csv
+```
+
+Use `--no-show` to save the plots without opening windows, `--no-plot` to write
+only the subtracted CSV, or `--output-folder` to choose a different destination.
 
 The same function can be imported into a notebook or script:
 

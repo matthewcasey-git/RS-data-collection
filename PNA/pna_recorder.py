@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import ipaddress
 import re
@@ -68,6 +69,14 @@ def parse_exported_trace(data: bytes, trace_number: int) -> tuple[list[float], l
     return offsets, levels
 
 
+def capture_name(value: str) -> str:
+    """Make a user-entered capture label safe for a Windows filename."""
+    value = re.sub(r'[<>:"/\\|?*]', "_", value.strip()).rstrip(" .")
+    if not value or value in {".", ".."}:
+        raise ValueError("Enter a non-empty measurement name.")
+    return value
+
+
 def read_trace_via_ascii_export(
     instrument: RsInstrument, trace: str
 ) -> tuple[list[float], list[float]]:
@@ -121,6 +130,27 @@ def start_and_wait_for_measurement(instrument: RsInstrument) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--name", help="Name for this phase-noise capture; prompts if omitted")
+    parser.add_argument(
+        "--output-folder",
+        type=Path,
+        help="Folder for the named CSV and plot (default: PNA data folder)",
+    )
+    args = parser.parse_args()
+    try:
+        name = capture_name(args.name or input("Name for this PNA capture: "))
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    output_dir = args.output_folder or (Path(__file__).resolve().parent / settings.OUTPUT_DIRECTORY)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = output_dir / f"{name}.csv"
+    if csv_path.exists() or csv_path.with_suffix(".png").exists():
+        parser.error(
+            f"A capture named {name!r} already exists in {output_dir}; choose a different name."
+        )
+
     trace = settings.TRACE.upper()
     if trace not in {f"TRACE{i}" for i in range(1, 7)}:
         raise ValueError("TRACE must be TRACE1 through TRACE6")
@@ -217,10 +247,6 @@ def main() -> None:
         instrument.close()
 
     timestamp = datetime.now(timezone.utc)
-    output_dir = Path(__file__).resolve().parent / settings.OUTPUT_DIRECTORY
-    output_dir.mkdir(parents=True, exist_ok=True)
-    stem = f"{settings.FILE_STEM}_{timestamp.strftime('%Y%m%dT%H%M%SZ')}"
-    csv_path = output_dir / f"{stem}.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow(

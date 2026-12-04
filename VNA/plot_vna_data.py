@@ -48,6 +48,7 @@ def plot_vna_data(
     phase_unit: str = "degrees",
     max_sweeps: int | None = 12,
     selection: str = "evenly_spaced",
+    plot_title: str | None = None,
 ) -> None:
     """Plot all timestamped VNA sweeps using a cool-to-warm color scale.
 
@@ -137,14 +138,111 @@ def plot_vna_data(
 
     ax.set_xlabel(f"Frequency ({frequency_unit})")
     ax.set_ylabel(ylabel)
-    title = f"{s_parameter.upper()} " if s_parameter else "VNA trace "
-    ax.set_title(f"{title}over time ({len(timestamps)} sweeps)", fontsize=10)
+    if plot_title:
+        display_title = plot_title
+    elif len(timestamps) == 1:
+        capture_name = path.stem
+        if s_parameter and capture_name.upper().endswith(f"_{s_parameter.upper()}"):
+            capture_name = capture_name[: -(len(s_parameter) + 1)]
+        display_title = f"{capture_name} — {s_parameter.upper()}" if s_parameter else capture_name
+    else:
+        parameter_label = f"{s_parameter.upper()} " if s_parameter else "VNA trace "
+        display_title = f"{parameter_label}over time ({len(timestamps)} sweeps)"
+    ax.set_title(display_title, fontsize=10)
     ax.grid(True, alpha=0.2, linewidth=0.5)
     ax.tick_params(which="both", direction="in", top=True, right=True)
     if timestamps:
         ax.legend(title="UTC", fontsize=6, title_fontsize=7, frameon=False,
                   loc="best", ncol=1 if len(timestamps) < 8 else 2)
 
+    fig.tight_layout()
+    if output is not None:
+        fig.savefig(output, dpi=150, bbox_inches="tight")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+
+
+def plot_vna_folder(
+    folder: str | Path,
+    s_parameter: str = "S11",
+    value: str = "magnitude_db",
+    frequency_unit: str = "GHz",
+    output: str | Path | None = None,
+    show: bool = True,
+) -> None:
+    """Overlay named single-capture CSVs from a folder on one frequency plot."""
+    folder = Path(folder)
+    parameter = s_parameter.upper()
+    if parameter not in {"S11", "S12", "S21", "S22"}:
+        raise ValueError("s_parameter must be S11, S12, S21, or S22")
+    scale = {"Hz": 1.0, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9}
+    if frequency_unit not in scale:
+        raise ValueError("frequency_unit must be Hz, kHz, MHz, or GHz")
+    if value not in {"magnitude", "magnitude_db", "phase", "unwrapped_phase", "real", "imaginary"}:
+        raise ValueError("Unsupported VNA plot value")
+
+    files = sorted(folder.glob(f"*_{parameter}.csv"))
+    if not files:
+        raise ValueError(f"No *_{parameter}.csv capture files found in {folder}")
+    series: list[tuple[str, np.ndarray]] = []
+    for path in files:
+        captures: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
+        with path.open(newline="", encoding="utf-8") as csv_file:
+            reader = csv.DictReader(csv_file)
+            required = {"timestamp_utc", "frequency_hz", "real", "imaginary"}
+            if not reader.fieldnames or not required.issubset(reader.fieldnames):
+                raise ValueError(f"{path} is missing VNA trace columns")
+            for row in reader:
+                captures[row["timestamp_utc"]].append(
+                    (float(row["frequency_hz"]), float(row["real"]), float(row["imaginary"]))
+                )
+        base_label = path.stem[: -(len(parameter) + 1)]
+        for timestamp, rows in sorted(captures.items()):
+            label = base_label
+            if len(captures) > 1:
+                label = f"{label} ({timestamp.replace('T', ' ')[:19]})"
+            series.append((label, np.asarray(rows, dtype=float)))
+    if not series:
+        raise ValueError(f"No measurements found in {folder}")
+
+    matplotlib.rc("font", **{"family": "sans-serif", "sans-serif": ["Calibri", "DejaVu Sans"], "size": 10})
+    matplotlib.rc("xtick", direction="in", top=True)
+    matplotlib.rc("ytick", direction="in", right=True)
+    matplotlib.rc("axes", labelpad=0.5)
+    plt.rcParams["figure.dpi"] = 100
+    cmap = plt.get_cmap("coolwarm")
+    colors = cmap(np.linspace(0.05, 0.95, max(len(series), 2)))
+    fig, ax = plt.subplots(figsize=(12, 7.5))
+
+    for index, (label, points) in enumerate(series):
+        points = points[np.argsort(points[:, 0], kind="stable")]
+        frequency = points[:, 0] / scale[frequency_unit]
+        real, imaginary = points[:, 1], points[:, 2]
+        if value == "magnitude":
+            y, ylabel = np.hypot(real, imaginary), "Magnitude"
+        elif value == "magnitude_db":
+            y = 20 * np.log10(np.maximum(np.hypot(real, imaginary), np.finfo(float).tiny))
+            ylabel = "Magnitude (dB)"
+        elif value in {"phase", "unwrapped_phase"}:
+            y = np.angle(real + 1j * imaginary)
+            if value == "unwrapped_phase":
+                y = np.unwrap(y)
+            y = np.degrees(y)
+            ylabel = "Phase (degrees)" if value == "phase" else "Unwrapped phase (degrees)"
+        elif value == "real":
+            y, ylabel = real, "Real"
+        else:
+            y, ylabel = imaginary, "Imaginary"
+        ax.plot(frequency, y, color=colors[index], linewidth=1.1, label=label)
+
+    ax.set_xlabel(f"Frequency ({frequency_unit})")
+    ax.set_ylabel(ylabel)
+    ax.set_title(f"{parameter} comparison ({len(series)} captures)", fontsize=10)
+    ax.grid(True, alpha=0.2, linewidth=0.5)
+    ax.tick_params(which="both", direction="in", top=True, right=True)
+    ax.legend(title="Capture", fontsize=8, frameon=False, loc="best")
     fig.tight_layout()
     if output is not None:
         fig.savefig(output, dpi=150, bbox_inches="tight")
@@ -161,6 +259,7 @@ def plot_vna_smith_chart(
     output: str | Path | None = None,
     show: bool = True,
     frequency_unit: str = "GHz",
+    plot_title: str | None = None,
 ) -> None:
     """Plot one S11/S22 collection on a Smith chart, coloured by frequency.
 
@@ -298,7 +397,11 @@ def plot_vna_smith_chart(
     ax.set_yticks([])
     ax.set_xlabel("Real(Γ)")
     ax.set_ylabel("Imaginary(Γ)")
-    ax.set_title(f"{s_parameter} Smith chart — {timestamp.replace('T', ' ')[:19]}", fontsize=10)
+    capture_name = path.stem
+    if capture_name.upper().endswith(f"_{s_parameter}"):
+        capture_name = capture_name[: -(len(s_parameter) + 1)]
+    title = plot_title or f"{capture_name} — {s_parameter} Smith chart"
+    ax.set_title(title, fontsize=10)
     ax.grid(False)
     fig.tight_layout()
     if output is not None:
@@ -316,6 +419,7 @@ def plot_vna_argand(
     output: str | Path | None = None,
     show: bool = True,
     frequency_unit: str = "GHz",
+    plot_title: str | None = None,
 ) -> None:
     """Plot one VNA collection on the complex plane, coloured by frequency."""
     path = Path(csv_path)
@@ -405,7 +509,11 @@ def plot_vna_argand(
     ax.axvline(0, color="#666666", linewidth=0.6, alpha=0.5, zorder=0)
     ax.set_xlabel(f"Re({s_parameter})")
     ax.set_ylabel(f"Im({s_parameter})")
-    ax.set_title(f"{s_parameter} Argand diagram — {timestamp.replace('T', ' ')[:19]}", fontsize=10)
+    capture_name = path.stem
+    if capture_name.upper().endswith(f"_{s_parameter}"):
+        capture_name = capture_name[: -(len(s_parameter) + 1)]
+    title = plot_title or f"{capture_name} — {s_parameter} Argand diagram"
+    ax.set_title(title, fontsize=10)
     ax.grid(True, alpha=0.2, linewidth=0.5)
     ax.tick_params(which="both", direction="in", top=True, right=True)
     fig.tight_layout()
@@ -433,12 +541,23 @@ def main() -> None:
     parser.add_argument("--no-show", action="store_true", help="Save without opening a plot window")
     parser.add_argument("--smith-chart", action="store_true", help="Plot one S11/S22 collection on a Smith chart")
     parser.add_argument("--argand", action="store_true", help="Plot one collection on a frequency-coloured complex plane")
+    parser.add_argument("--compare-folder", action="store_true", help="Overlay named single-capture CSVs from a folder")
     parser.add_argument("--measurement-index", type=int, help="One-based timestamp index; prompts if omitted and several collections exist")
     parser.add_argument("--smith-frequency-unit", choices=["Hz", "kHz", "MHz", "GHz"], default="GHz")
     parser.add_argument("--argand-frequency-unit", choices=["Hz", "kHz", "MHz", "GHz"], default="MHz")
     args = parser.parse_args()
-    if args.smith_chart and args.argand:
-        parser.error("choose either --smith-chart or --argand")
+    if sum((args.smith_chart, args.argand, args.compare_folder)) > 1:
+        parser.error("choose only one of --smith-chart, --argand, or --compare-folder")
+    if args.compare_folder:
+        plot_vna_folder(
+            args.csv_file,
+            s_parameter=args.s_parameter or "S11",
+            value=args.value,
+            frequency_unit=args.frequency_unit,
+            output=args.save,
+            show=not args.no_show,
+        )
+        return
     if args.smith_chart:
         plot_vna_smith_chart(
             args.csv_file,

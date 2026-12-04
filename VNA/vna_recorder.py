@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import ipaddress
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,14 @@ def visa_resource(address: str) -> str:
     except ValueError:
         return address
     return f"TCPIP::{address}::INSTR"
+
+
+def capture_name(value: str) -> str:
+    """Make a user-entered capture label safe for a Windows filename."""
+    value = re.sub(r'[<>:"/\\|?*]', "_", value.strip()).rstrip(" .")
+    if not value or value in {".", ".."}:
+        raise ValueError("Enter a non-empty measurement name.")
+    return value
 
 
 class VnaRecorder:
@@ -167,10 +176,55 @@ def record(
             file.close()
 
 
+def record_single_capture(
+    recorder: VnaRecorder, output_folder: Path, name: str
+) -> None:
+    """Take one sweep per selected parameter and save named CSV captures."""
+    output_folder.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now(timezone.utc).isoformat()
+    outputs = {
+        parameter: output_folder / f"{name}_{parameter}.csv"
+        for parameter in recorder.s_parameters
+    }
+    existing = [
+        candidate
+        for path in outputs.values()
+        for candidate in (path, path.with_suffix(".png"))
+        if candidate.exists()
+    ]
+    if existing:
+        raise FileExistsError(
+            "A capture with this name already exists: "
+            + ", ".join(str(path) for path in existing)
+            + ". Choose a different name to keep both measurements."
+        )
+
+    for parameter, path in outputs.items():
+        frequencies, real, imag = recorder.read_trace(parameter)
+        with path.open("x", newline="", encoding="utf-8") as file:
+            writer = csv.writer(file)
+            writer.writerow(["timestamp_utc", "frequency_hz", "real", "imaginary"])
+            writer.writerows(
+                (timestamp, frequency, real_value, imag_value)
+                for frequency, real_value, imag_value in zip(frequencies, real, imag)
+            )
+        print(f"Saved {parameter} capture '{name}': {len(frequencies)} points to {path}")
+        from plot_vna_data import plot_vna_data
+
+        plot_vna_data(
+            path,
+            value="magnitude_db",
+            frequency_unit="GHz",
+            output=path.with_suffix(".png"),
+            show=False,
+            s_parameter=parameter,
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("resource", help="VNA IP address (e.g. 192.168.1.25) or VISA resource")
-    parser.add_argument("output", type=Path, help="CSV output file")
+    parser.add_argument("output", type=Path, help="CSV output file, or capture folder with --single")
     parser.add_argument("--interval", type=float, default=60.0, help="Seconds between sweeps (default: 60)")
     parser.add_argument("--duration", type=float, default=12 * 60 * 60, help="Recording duration in seconds (default: 12 hours)")
     parser.add_argument("--trace", type=int, default=1, help="Trace number to record (default: 1)")
@@ -184,10 +238,23 @@ def main() -> None:
     parser.add_argument("--points", type=int, help="Number of frequency points")
     parser.add_argument("--if-bandwidth", type=float, help="IF bandwidth in Hz (lower is slower, often less noisy)")
     parser.add_argument("--power", type=float, help="VNA source power in dBm")
+    parser.add_argument("--single", action="store_true", help="Take one sweep per selected S-parameter")
+    parser.add_argument("--name", help="Name for this single capture; prompts if omitted")
+    parser.add_argument(
+        "--collection-folder",
+        type=Path,
+        help="Folder for named single captures (default: parent folder of output path)",
+    )
     args = parser.parse_args()
     if (args.center is None) != (args.span is None):
         parser.error("--center and --span must be supplied together")
     s_parameters = tuple(value.strip().upper() for value in args.s_parameters.split(",") if value.strip())
+    name = None
+    if args.single:
+        try:
+            name = capture_name(args.name or input("Name for this VNA capture: "))
+        except ValueError as exc:
+            parser.error(str(exc))
 
     try:
         recorder = VnaRecorder(
@@ -210,7 +277,16 @@ def main() -> None:
     try:
         print(f"Connected to {recorder.instrument.idn_string}")
         recorder.configure()
-        record(recorder, args.output, args.interval, args.duration)
+        if args.single:
+            if args.collection_folder is not None:
+                folder = args.collection_folder
+            elif args.output.is_dir() or not args.output.suffix:
+                folder = args.output
+            else:
+                folder = args.output.parent
+            record_single_capture(recorder, folder, name)
+        else:
+            record(recorder, args.output, args.interval, args.duration)
     finally:
         recorder.close()
 
